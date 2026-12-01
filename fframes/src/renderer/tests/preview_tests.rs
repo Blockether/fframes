@@ -146,6 +146,50 @@ fn static_groups_draw_after_the_raster_cache_would_fill() {
     }
 }
 
+#[cfg(feature = "compile-time-svgtree")]
+#[test]
+fn static_use_inside_an_animated_group_moves_by_fractional_pixels() {
+    struct Motion;
+
+    impl Video for Motion {
+        const FPS: usize = 30;
+        const WIDTH: usize = 64;
+        const HEIGHT: usize = 32;
+        const BACKGROUND_COLOR: Color = Color::BLACK;
+
+        fn audio(&self) -> AudioMap<'_> {
+            AudioMap::none()
+        }
+
+        fn duration(&self) -> crate::Duration<'_> {
+            crate::Duration::Frames(4)
+        }
+
+        fn render_frame<'a>(&'a self, frame: Frame, _: &FFramesContext<'a, '_>) -> Svgr<'a> {
+            let motion = format!("translate({} 0)", frame.index as f32 / 4.0);
+            crate::svgr!(
+                <svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">
+                    <defs><g id="shape"><g><path d="M 4 4 H 24 V 12 H 4 Z" fill="#ff0000" /></g></g></defs>
+                    <g transform={&motion}><use href="#shape" /></g>
+                    <path d="M 4 18 H 24 V 26 H 4 Z" transform={&motion} fill="#ff0000" />
+                </svg>
+            )
+        }
+    }
+
+    let mut previewer = Previewer::new(&Motion, &RenderOptions::default()).unwrap();
+    let mut renderer = CpuFrameRenderer::default();
+    let mut prior = None;
+    for index in 0..4 {
+        let frame = previewer.render(index, &mut renderer).unwrap();
+        let reuse = frame.crop(4, 8, 1, 1).pixels[0];
+        let inline = frame.crop(4, 22, 1, 1).pixels[0];
+        assert_eq!(reuse, inline);
+        assert!(prior.is_none_or(|value| reuse < value));
+        prior = Some(reuse);
+    }
+}
+
 #[test]
 fn panics_report_frame_time_and_scene() {
     let video = TwoScenes;
