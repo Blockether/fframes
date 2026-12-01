@@ -5,33 +5,11 @@
 
 use fframes::ffmpeg_sys_fframes::{AVMediaType, avformat_close_input, avformat_open_input};
 use fframes::media::FFmpegDecoder;
-use fframes::{
-    AudioMap, Color, Duration, FFramesContext, Frame, RenderOptions, Scene, Scenes, Svgr, Video,
-};
+use fframes::{AudioMap, Color, Duration, FFramesContext, Frame, RenderOptions, Svgr, Video};
 
 const FPS: usize = 10;
-const SWITCH_AT: usize = 10;
-
-/// A solid color scene without audio.
-#[derive(Debug)]
-struct Fill(&'static str);
-
-impl Scene for Fill {
-    fn duration(&self) -> Duration<'_> {
-        Duration::Frames(SWITCH_AT)
-    }
-
-    fn render_frame(&self, _: Frame, _: &FFramesContext) -> Svgr<'_> {
-        fframes::svgr!(
-            <svg xmlns="http://www.w3.org/2000/svg" width={SmokeVideo::WIDTH} height={SmokeVideo::HEIGHT}>
-                <rect x="0" y="0" width={SmokeVideo::WIDTH} height={SmokeVideo::HEIGHT} fill={self.0} />
-            </svg>
-        )
-    }
-}
-
-const RED: Fill = Fill("#ff0000");
-const BLUE: Fill = Fill("#0000ff");
+const SECONDS: f32 = 2.0;
+const SWITCH_AT_SECONDS: f32 = SECONDS / 2.0;
 
 #[derive(Debug)]
 struct SmokeVideo;
@@ -43,19 +21,25 @@ impl Video for SmokeVideo {
     const BACKGROUND_COLOR: Color = Color::BLACK;
 
     fn duration(&self) -> Duration<'_> {
-        Duration::Auto
+        Duration::Seconds(SECONDS)
     }
 
     fn audio(&self) -> AudioMap<'_> {
         AudioMap::none()
     }
 
-    fn define_scenes(&self) -> Scenes<'_> {
-        Scenes::from(vec![&RED as &dyn Scene, &BLUE as &dyn Scene])
-    }
+    fn render_frame<'a>(&'a self, frame: Frame, _ctx: &FFramesContext<'a, '_>) -> Svgr<'a> {
+        let fill = if frame.seconds() < SWITCH_AT_SECONDS {
+            "#ff0000"
+        } else {
+            "#0000ff"
+        };
 
-    fn render_frame<'a>(&'a self, frame: Frame, ctx: &FFramesContext<'a, '_>) -> Svgr<'a> {
-        ctx.render_scenes(&frame)
+        fframes::svgr!(
+            <svg xmlns="http://www.w3.org/2000/svg" width={Self::WIDTH} height={Self::HEIGHT}>
+                <rect x="0" y="0" width={Self::WIDTH} height={Self::HEIGHT} fill={fill} />
+            </svg>
+        )
     }
 }
 
@@ -114,9 +98,11 @@ fn stream_types(path: &std::path::Path) -> Vec<AVMediaType> {
     }
 }
 
-#[test]
-fn renders_and_decodes_video() {
-    let dir = std::env::temp_dir().join(format!("fframes-smoke-{}", std::process::id()));
+/// Renders `SmokeVideo` and checks the encoded frame rate and that the color switches
+/// at `SWITCH_AT_SECONDS` when counted in that frame rate.
+fn render_and_check(name: &str, override_fps: Option<usize>) {
+    let expected_fps = override_fps.unwrap_or(FPS);
+    let dir = std::env::temp_dir().join(format!("fframes-{name}-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let output = dir.join("smoke.mp4");
 
@@ -130,23 +116,52 @@ fn renders_and_decodes_video() {
         &RenderOptions {
             logger: fframes::fframes_logger::FFramesLoggerVariant::Silent,
             tmp_files_directory: Some(&dir.join("chunks")),
+            override_fps,
             ..Default::default()
         },
     )
     .unwrap();
 
     assert!(std::fs::metadata(&output).unwrap().len() > 0);
+
     // A video without audio tracks must not get a silent audio stream.
     assert_eq!(stream_types(&output), [AVMediaType::AVMEDIA_TYPE_VIDEO]);
 
-    let mut decoder = unsafe { FFmpegDecoder::new(&output, FPS, 1) }.unwrap();
+    let mut decoder = unsafe { FFmpegDecoder::new(&output, expected_fps, 1) }.unwrap();
+    assert_eq!(
+        decoder.get_raw_frame().get_stream_fps(),
+        expected_fps as f32
+    );
+
+    let after_switch = (SWITCH_AT_SECONDS * expected_fps as f32) as usize + 2;
     assert_color_close(center_pixel(&mut decoder, 0), [255, 0, 0], 0);
     assert_color_close(
-        center_pixel(&mut decoder, SWITCH_AT + 2),
+        center_pixel(&mut decoder, after_switch),
         [0, 0, 255],
-        SWITCH_AT + 2,
+        after_switch,
+    );
+
+    let frames = (SECONDS * expected_fps as f32) as usize;
+    assert_color_close(
+        center_pixel(&mut decoder, frames - 1),
+        [0, 0, 255],
+        frames - 1,
+    );
+    assert!(
+        !unsafe { decoder.decode_up_to(frames as i64) }.unwrap(),
+        "the video has more than {frames} frames"
     );
     drop(decoder);
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn renders_and_decodes_video() {
+    render_and_check("smoke", None);
+}
+
+#[test]
+fn override_fps_sets_the_rendered_frame_rate() {
+    render_and_check("override-fps", Some(FPS / 2));
 }

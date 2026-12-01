@@ -306,7 +306,7 @@ impl<'a, 'media: 'a, TVideo: Video> Previewer<'a, 'media, TVideo> {
         let scenes = video.define_scenes();
         let mut runtime = FFramesRendererRuntime::new(
             TimeBase {
-                fps: video.fps(),
+                fps: options.fps(video.fps())?,
                 sample_rate: options.audio_encoder_options.sample_rate,
             },
             video,
@@ -324,7 +324,7 @@ impl<'a, 'media: 'a, TVideo: Video> Previewer<'a, 'media, TVideo> {
         }
 
         let timeline_index = TimelineIndex::new(
-            video.fps(),
+            runtime.time_base.fps,
             runtime.timeline.duration_in_frames,
             runtime.timeline.scenes.as_ref(),
         );
@@ -371,7 +371,7 @@ impl<'a, 'media: 'a, TVideo: Video> Previewer<'a, 'media, TVideo> {
         let index = &self.timeline_index;
         let time_base = self.runtime.time_base;
         TimelineReport {
-            fps: self.video.fps(),
+            fps: time_base.fps,
             width: self.video.width(),
             height: self.video.height(),
             duration_frames: index.duration_in_frames,
@@ -394,7 +394,7 @@ impl<'a, 'media: 'a, TVideo: Video> Previewer<'a, 'media, TVideo> {
                 .timeline
                 .audio_map
                 .as_ref()
-                .map(|map| {
+                .map_or_default(|map| {
                     use crate::AudioTimelineUnit;
                     map.tracks()
                         .iter()
@@ -405,8 +405,7 @@ impl<'a, 'media: 'a, TVideo: Video> Previewer<'a, 'media, TVideo> {
                             mix: track.mix.clone(),
                         })
                         .collect()
-                })
-                .unwrap_or_default(),
+                }),
         }
     }
 
@@ -763,7 +762,7 @@ impl<'p, 'media: 'p, TVideo: Video> Conversion<'p, 'media, TVideo> {
                 Frame::__internal_make_for_renderer(
                     frame,
                     frame,
-                    self.video.fps(),
+                    self.ctx.time_base.fps,
                     worker.text_cache.clone(),
                     worker.decoders.clone(),
                 ),
@@ -979,6 +978,26 @@ mod batch_tests {
                 </svg>
             )
         }
+    }
+
+    #[test]
+    fn previewer_follows_override_fps() {
+        let video = Changing { panic_at: None };
+        let options = RenderOptions {
+            override_fps: Some(20),
+            ..Default::default()
+        };
+        let previewer = Previewer::new(&video, &options).unwrap();
+        assert_eq!(
+            previewer.timeline().resolve_range("0.5s..1s").unwrap(),
+            10..20
+        );
+
+        let zero = RenderOptions {
+            override_fps: Some(0),
+            ..Default::default()
+        };
+        assert!(Previewer::new(&video, &zero).is_err());
     }
 
     #[cfg(feature = "cli")]
