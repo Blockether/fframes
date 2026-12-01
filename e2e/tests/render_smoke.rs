@@ -37,7 +37,9 @@ impl Video for SmokeVideo {
 
         fframes::svgr!(
             <svg xmlns="http://www.w3.org/2000/svg" width={Self::WIDTH} height={Self::HEIGHT}>
-                <rect x="0" y="0" width={Self::WIDTH} height={Self::HEIGHT} fill={fill} />
+                <g transform="translate(0 -530)">
+                    <rect x="0" y="530" width={Self::WIDTH} height={Self::HEIGHT} fill={fill} />
+                </g>
             </svg>
         )
     }
