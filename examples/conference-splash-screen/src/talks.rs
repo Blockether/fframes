@@ -5,7 +5,6 @@ use fframes::{
     CombinedMediaProvider, EncoderOptions, MediaDirectory, MediaProvider, RenderOptions,
 };
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
 use std::sync::LazyLock;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -20,8 +19,6 @@ pub struct Talk {
 
 pub static TALKS: LazyLock<Vec<Talk>> =
     LazyLock::new(|| serde_json::from_str(include_str!("../sessions.json")).unwrap());
-
-static TMP_FILES_DIRECTORY: LazyLock<PathBuf> = LazyLock::new(|| PathBuf::from("./test_video"));
 
 pub fn video<'a>(media: &'a ConferenceMedia, talk: &'a Talk) -> ConferenceVideo<'a> {
     ConferenceVideo {
@@ -45,7 +42,6 @@ pub fn render_options<'a>(media: &'a CombinedMediaProvider<'a, 2>) -> RenderOpti
     RenderOptions {
         media: Some(media as &dyn MediaProvider),
         load_system_fonts: true,
-        tmp_files_directory: Some(&TMP_FILES_DIRECTORY),
         video_encoder_options: EncoderOptions {
             preferred_encoder: Some("libx265"),
             qmin: 0,
