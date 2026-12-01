@@ -82,6 +82,70 @@ fn previews_paint_the_background_and_fit_the_output_size() {
     assert_eq!(&small.pixels[right..right + 4], &[0, 0, 255, 255]);
 }
 
+#[cfg(feature = "compile-time-svgtree")]
+#[test]
+fn static_groups_draw_after_the_raster_cache_would_fill() {
+    struct Panels;
+
+    impl Video for Panels {
+        const FPS: usize = 30;
+        const WIDTH: usize = 1024;
+        const HEIGHT: usize = 1024;
+
+        fn audio(&self) -> AudioMap<'_> {
+            AudioMap::none()
+        }
+
+        fn duration(&self) -> crate::Duration<'_> {
+            crate::Duration::Frames(2)
+        }
+
+        fn render_frame<'a>(&'a self, frame: Frame, _: &FFramesContext<'a, '_>) -> Svgr<'a> {
+            let x = frame.index;
+            crate::svgr!(
+                <svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024">
+                    <g><rect width="1024" height="1024" fill="#014080" /></g>
+                    <g><rect width="1024" height="1024" fill="#024080" /></g>
+                    <g><rect width="1024" height="1024" fill="#034080" /></g>
+                    <g><rect width="1024" height="1024" fill="#044080" /></g>
+                    <g><rect width="1024" height="1024" fill="#054080" /></g>
+                    <g><rect width="1024" height="1024" fill="#064080" /></g>
+                    <g><rect width="1024" height="1024" fill="#074080" /></g>
+                    <g><rect width="1024" height="1024" fill="#084080" /></g>
+                    <g><rect width="1024" height="1024" fill="#094080" /></g>
+                    <g><rect width="1024" height="1024" fill="#0a4080" /></g>
+                    <g><rect width="1024" height="1024" fill="#0b4080" /></g>
+                    <g><rect width="1024" height="1024" fill="#0c4080" /></g>
+                    <g><rect width="1024" height="1024" fill="#0d4080" /></g>
+                    <g><rect width="1024" height="1024" fill="#0e4080" /></g>
+                    <g><rect width="1024" height="1024" fill="#0f4080" /></g>
+                    <g><rect width="1024" height="1024" fill="#104080" /></g>
+                    <g><rect width="1024" height="1024" fill="#114080" /></g>
+                    <rect x={x} width="1" height="1" />
+                </svg>
+            )
+        }
+    }
+
+    let mut previewer = Previewer::new(&Panels, &RenderOptions::default()).unwrap();
+    let tree = previewer.svg_tree(0).unwrap();
+    let static_groups = tree
+        .root()
+        .children()
+        .iter()
+        .filter(|node| matches!(node, crate::usvgr::Node::Group(g) if g.static_hash().is_some()))
+        .count();
+    assert_eq!(static_groups, 17);
+
+    let mut renderer = CpuFrameRenderer::default();
+    // Each group uses 4 MiB. The seventeenth did not fit in the 64 MiB static cache,
+    // leaving the sixteenth group's color visible instead.
+    for index in 0..2 {
+        let frame = previewer.render(index, &mut renderer).unwrap();
+        assert_eq!(frame.crop(512, 512, 1, 1).pixels, [0x11, 0x40, 0x80, 255]);
+    }
+}
+
 #[test]
 fn panics_report_frame_time_and_scene() {
     let video = TwoScenes;

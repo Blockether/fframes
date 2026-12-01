@@ -29,12 +29,7 @@ use super::{
 /// layer caching and SIMD optimizations.
 #[derive(Debug, Clone, Copy)]
 pub struct CpuRenderingBackend {
-    /// The number of **individual svg elements or groups** to cache. Pure CPU rendering is very slow
-    /// for mostly any filter, shadows, or gradients so it is important to cache unchanged elements.
-    /// At the same time do not set this to the unreasonably large values as it will consume a lot
-    /// of memory and will decrease cache efficiently.
-    ///
-    /// The optimal size = general number of static (not animating) elements in your video.
+    /// The number of recent SVG sub-pixmaps to cache. Larger values consume more memory.
     ///
     /// @default `20`
     pub cache_capacity: usize,
@@ -58,6 +53,12 @@ impl Default for CpuRenderingBackend {
     }
 }
 
+// svgr draws static groups only after caching their pixmaps, but refuses new entries
+// after reaching its static cache byte limit. Use its LRU tier, which evicts instead.
+pub(super) fn raster_cache(capacity: usize) -> SvgrCache {
+    SvgrCache::lru_only(capacity)
+}
+
 /// The CPU rasterizer as an [`EncoderFrameRenderer`]: tiny-skia draws premultiplied RGBA
 /// that is converted into the encoder's pixel format with [`RgbaFrameConverter`].
 pub struct CpuEncoderFrameRenderer {
@@ -69,7 +70,7 @@ pub struct CpuEncoderFrameRenderer {
 }
 
 impl CpuEncoderFrameRenderer {
-    /// `cache_capacity` is the number of static subtrees kept rasterized between frames.
+    /// `cache_capacity` is the number of recent SVG sub-pixmaps kept between frames.
     pub fn new(
         cache_capacity: usize,
         input: &EncoderInput,
@@ -82,7 +83,7 @@ impl CpuEncoderFrameRenderer {
         Ok(Self {
             context: svgr::Context::new_from_pixmap_unsafe(&pixmap),
             pixmap,
-            cache: SvgrCache::new(cache_capacity),
+            cache: raster_cache(cache_capacity),
             pixmap_pool: PixmapPool::new(),
             converter: RgbaFrameConverter::for_input(input, width as i32, height as i32)?,
         })
@@ -135,7 +136,7 @@ impl crate::SvgrRasterizer for CpuSvgrRasterizer {
             tree,
             super::fit_transform(tree, width, height),
             &mut pixmap.as_mut(),
-            &mut SvgrCache::new(0),
+            &mut raster_cache(0),
             &PixmapPool::new(),
             &context,
         );

@@ -143,11 +143,11 @@ pub struct CpuFrameRenderer {
 
 #[cfg(feature = "cpu_renderer")]
 impl CpuFrameRenderer {
-    /// `cache_capacity` is the number of static subtrees kept rasterized between frames.
+    /// `cache_capacity` is the number of recent SVG sub-pixmaps kept between frames.
     pub fn new(cache_capacity: usize) -> Self {
         Self {
             pixmap: None,
-            cache: svgr::SvgrCache::new(cache_capacity),
+            cache: super::cpu::raster_cache(cache_capacity),
             pixmap_pool: svgr::PixmapPool::new(),
         }
     }
