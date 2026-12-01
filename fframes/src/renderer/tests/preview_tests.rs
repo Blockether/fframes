@@ -166,12 +166,12 @@ fn static_use_inside_an_animated_group_moves_by_fractional_pixels() {
         }
 
         fn render_frame<'a>(&'a self, frame: Frame, _: &FFramesContext<'a, '_>) -> Svgr<'a> {
-            let motion = format!("translate({} 0)", frame.index as f32 / 4.0);
+            let motion = crate::Transform::translate(frame.index as f32 / 4.0, 0);
             crate::svgr!(
                 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="32">
                     <defs><g id="shape"><g><path d="M 4 4 H 24 V 12 H 4 Z" fill="#ff0000" /></g></g></defs>
-                    <g transform={&motion}><use href="#shape" /></g>
-                    <path d="M 4 18 H 24 V 26 H 4 Z" transform={&motion} fill="#ff0000" />
+                    <g transform={motion}><use href="#shape" /></g>
+                    <path d="M 4 18 H 24 V 26 H 4 Z" transform={motion} fill="#ff0000" />
                 </svg>
             )
         }
